@@ -11,6 +11,69 @@ import { ReorderCategoryBodySchema } from "./admin/category-tree/validators"
 const SUPERPUNCH_SALES_CHANNEL_ID =
   process.env.SUPERPUNCH_SALES_CHANNEL_ID || "sc_01M0AFJ8VJM1SSPPQNCS4BRH4B"
 
+const CATEGORY_HANDLE_CACHE_TTL_MS = 60 * 1000
+const API_KEY_CHANNEL_CACHE_TTL_MS = 30 * 1000
+
+const apiKeyChannelCache = new Map<string, { channelId: string; expiresAt: number }>()
+
+let categoryHandleCache: {
+  enHandleNorm: Map<string, string>
+  frToEn: Map<string, string>
+  expiresAt: number
+} | null = null
+let categoryHandleFetchPromise: Promise<{
+  enHandleNorm: Map<string, string>
+  frToEn: Map<string, string>
+}> | null = null
+
+async function getCategoryHandleMaps(pg: any) {
+  const now = Date.now()
+  if (categoryHandleCache && now < categoryHandleCache.expiresAt) {
+    return categoryHandleCache
+  }
+  if (categoryHandleFetchPromise) {
+    return categoryHandleFetchPromise
+  }
+
+  categoryHandleFetchPromise = (async () => {
+    const enHandleNorm = new Map<string, string>()
+    const frToEn = new Map<string, string>()
+
+    const { rows } = await pg.raw(
+      `
+        SELECT id, handle, metadata
+        FROM product_category
+        WHERE deleted_at IS NULL
+      `
+    )
+
+    for (const row of rows || []) {
+      if (!row.handle) continue
+      const cleanHandle = String(row.handle).trim().replace(/^\/+/, "")
+      enHandleNorm.set(cleanHandle.toLowerCase(), row.handle)
+      enHandleNorm.set(normalizeCategorySlug(cleanHandle), row.handle)
+
+      const handleFr = row.metadata?.handle_fr
+      if (typeof handleFr === "string" && handleFr.trim()) {
+        const cleanFr = handleFr.trim().replace(/^\/+/, "")
+        frToEn.set(cleanFr.toLowerCase(), row.handle)
+        frToEn.set(normalizeCategorySlug(cleanFr), row.handle)
+      }
+    }
+
+    categoryHandleCache = {
+      enHandleNorm,
+      frToEn,
+      expiresAt: Date.now() + CATEGORY_HANDLE_CACHE_TTL_MS,
+    }
+    return categoryHandleCache
+  })().finally(() => {
+    categoryHandleFetchPromise = null
+  })
+
+  return categoryHandleFetchPromise
+}
+
 function normalizeCategorySlug(value?: string | null): string {
   if (!value) return ""
   return String(value)
@@ -32,6 +95,11 @@ async function resolveStorefrontKey(req: MedusaRequest): Promise<string | undefi
 
   const publishableApiKey = req.headers["x-publishable-api-key"] as string | undefined
   if (publishableApiKey) {
+    const now = Date.now()
+    const cached = apiKeyChannelCache.get(publishableApiKey)
+    if (cached && now < cached.expiresAt) {
+      return cached.channelId
+    }
     try {
       const query = req.scope.resolve("query") as any
       const { data: apiKeys } = await query
@@ -41,8 +109,14 @@ async function resolveStorefrontKey(req: MedusaRequest): Promise<string | undefi
           filters: { token: publishableApiKey },
         })
         .catch(() => ({ data: [] }))
-      if (apiKeys?.[0]?.sales_channels?.[0]?.id) {
-        return apiKeys[0].sales_channels[0].id
+      const resolvedId = apiKeys?.[0]?.sales_channels?.[0]?.id
+      if (resolvedId) {
+        if (apiKeyChannelCache.size >= 1000) apiKeyChannelCache.clear()
+        apiKeyChannelCache.set(publishableApiKey, {
+          channelId: resolvedId,
+          expiresAt: now + API_KEY_CHANNEL_CACHE_TTL_MS,
+        })
+        return resolvedId
       }
     } catch (_) {}
   }
@@ -123,29 +197,7 @@ function createCategoryLocalizationMiddleware() {
           )
           const pg = req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION) as any
           if (pg?.raw) {
-            const { rows } = await pg.raw(
-              `
-                SELECT id, handle, metadata
-                FROM product_category
-                WHERE deleted_at IS NULL
-              `
-            )
-
-            const enHandleNorm = new Map<string, string>()
-            const frToEn = new Map<string, string>()
-            for (const row of rows || []) {
-              if (!row.handle) continue
-              const cleanHandle = String(row.handle).trim().replace(/^\/+/, "")
-              enHandleNorm.set(cleanHandle.toLowerCase(), row.handle)
-              enHandleNorm.set(normalizeCategorySlug(cleanHandle), row.handle)
-
-              const handleFr = row.metadata?.handle_fr
-              if (typeof handleFr === "string" && handleFr.trim()) {
-                const cleanFr = handleFr.trim().replace(/^\/+/, "")
-                frToEn.set(cleanFr.toLowerCase(), row.handle)
-                frToEn.set(normalizeCategorySlug(cleanFr), row.handle)
-              }
-            }
+            const { enHandleNorm, frToEn } = await getCategoryHandleMaps(pg)
 
             const mappedHandles = new Set<string>(handleList)
             for (let i = 0; i < decodedInputs.length; i++) {

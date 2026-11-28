@@ -4,6 +4,51 @@ const http_1 = require("@medusajs/framework/http");
 const utils_1 = require("@medusajs/framework/utils");
 const validators_1 = require("./admin/category-tree/validators");
 const SUPERPUNCH_SALES_CHANNEL_ID = process.env.SUPERPUNCH_SALES_CHANNEL_ID || "sc_01M0AFJ8VJM1SSPPQNCS4BRH4B";
+const CATEGORY_HANDLE_CACHE_TTL_MS = 60 * 1000;
+const API_KEY_CHANNEL_CACHE_TTL_MS = 30 * 1000;
+const apiKeyChannelCache = new Map();
+let categoryHandleCache = null;
+let categoryHandleFetchPromise = null;
+async function getCategoryHandleMaps(pg) {
+    const now = Date.now();
+    if (categoryHandleCache && now < categoryHandleCache.expiresAt) {
+        return categoryHandleCache;
+    }
+    if (categoryHandleFetchPromise) {
+        return categoryHandleFetchPromise;
+    }
+    categoryHandleFetchPromise = (async () => {
+        const enHandleNorm = new Map();
+        const frToEn = new Map();
+        const { rows } = await pg.raw(`
+        SELECT id, handle, metadata
+        FROM product_category
+        WHERE deleted_at IS NULL
+      `);
+        for (const row of rows || []) {
+            if (!row.handle)
+                continue;
+            const cleanHandle = String(row.handle).trim().replace(/^\/+/, "");
+            enHandleNorm.set(cleanHandle.toLowerCase(), row.handle);
+            enHandleNorm.set(normalizeCategorySlug(cleanHandle), row.handle);
+            const handleFr = row.metadata?.handle_fr;
+            if (typeof handleFr === "string" && handleFr.trim()) {
+                const cleanFr = handleFr.trim().replace(/^\/+/, "");
+                frToEn.set(cleanFr.toLowerCase(), row.handle);
+                frToEn.set(normalizeCategorySlug(cleanFr), row.handle);
+            }
+        }
+        categoryHandleCache = {
+            enHandleNorm,
+            frToEn,
+            expiresAt: Date.now() + CATEGORY_HANDLE_CACHE_TTL_MS,
+        };
+        return categoryHandleCache;
+    })().finally(() => {
+        categoryHandleFetchPromise = null;
+    });
+    return categoryHandleFetchPromise;
+}
 function normalizeCategorySlug(value) {
     if (!value)
         return "";
@@ -25,6 +70,11 @@ async function resolveStorefrontKey(req) {
         return headerSc;
     const publishableApiKey = req.headers["x-publishable-api-key"];
     if (publishableApiKey) {
+        const now = Date.now();
+        const cached = apiKeyChannelCache.get(publishableApiKey);
+        if (cached && now < cached.expiresAt) {
+            return cached.channelId;
+        }
         try {
             const query = req.scope.resolve("query");
             const { data: apiKeys } = await query
@@ -34,8 +84,15 @@ async function resolveStorefrontKey(req) {
                 filters: { token: publishableApiKey },
             })
                 .catch(() => ({ data: [] }));
-            if (apiKeys?.[0]?.sales_channels?.[0]?.id) {
-                return apiKeys[0].sales_channels[0].id;
+            const resolvedId = apiKeys?.[0]?.sales_channels?.[0]?.id;
+            if (resolvedId) {
+                if (apiKeyChannelCache.size >= 1000)
+                    apiKeyChannelCache.clear();
+                apiKeyChannelCache.set(publishableApiKey, {
+                    channelId: resolvedId,
+                    expiresAt: now + API_KEY_CHANNEL_CACHE_TTL_MS,
+                });
+                return resolvedId;
             }
         }
         catch (_) { }
@@ -101,26 +158,7 @@ function createCategoryLocalizationMiddleware() {
                     const normalizedInputs = decodedInputs.map((h) => normalizeCategorySlug(h.replace(/^\/+/, "")));
                     const pg = req.scope.resolve(utils_1.ContainerRegistrationKeys.PG_CONNECTION);
                     if (pg?.raw) {
-                        const { rows } = await pg.raw(`
-                SELECT id, handle, metadata
-                FROM product_category
-                WHERE deleted_at IS NULL
-              `);
-                        const enHandleNorm = new Map();
-                        const frToEn = new Map();
-                        for (const row of rows || []) {
-                            if (!row.handle)
-                                continue;
-                            const cleanHandle = String(row.handle).trim().replace(/^\/+/, "");
-                            enHandleNorm.set(cleanHandle.toLowerCase(), row.handle);
-                            enHandleNorm.set(normalizeCategorySlug(cleanHandle), row.handle);
-                            const handleFr = row.metadata?.handle_fr;
-                            if (typeof handleFr === "string" && handleFr.trim()) {
-                                const cleanFr = handleFr.trim().replace(/^\/+/, "");
-                                frToEn.set(cleanFr.toLowerCase(), row.handle);
-                                frToEn.set(normalizeCategorySlug(cleanFr), row.handle);
-                            }
-                        }
+                        const { enHandleNorm, frToEn } = await getCategoryHandleMaps(pg);
                         const mappedHandles = new Set(handleList);
                         for (let i = 0; i < decodedInputs.length; i++) {
                             const lowerClean = decodedInputs[i].replace(/^\/+/, "").toLowerCase();
