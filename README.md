@@ -126,33 +126,147 @@ module.exports = defineConfig({
 
 When you start your Medusa backend (`npx medusa develop` or `pnpm dev`), the plugin automatically injects:
 1. **Admin UI Page & Sidebar Item:** Registered under `/app/category-tree` with a folder tree icon.
-2. **Backend API Endpoints:** Under `/admin/category-tree` supporting atomic reorders, rank shifts, and category creations.
+2. **Backend Admin API Endpoints:** Registered under `/admin/category-tree/*` supporting full tree reads, atomic reorders/reparenting, and bilingual category creation.
 
 ---
 
-## 🛒 Storefront Integration (Product Ranking & Top Sellers)
+## 🔌 API Routes & Next.js Storefront Integration
 
-The plugin persists category-scoped ranking and top seller configuration into `category.metadata`:
-- `category.metadata.ordered_product_ids: string[]`
-- `category.metadata.product_ranks: Record<string, number>`
-- `category.metadata.top_sellers: string[]`
+### 1. Plugin Admin Routes (Medusa Admin Auth Required)
 
-### Storefront 2 Priority Showcase Example
-In your storefront API or data layer (e.g. Next.js App Router):
+| Method | Route | Description | Payload / Response |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/admin/category-tree` | Returns all categories sorted by `rank ASC, name ASC, id ASC`, `sales_channels`, resolved `image_url`, and `metadata`. | `{ categories, sales_channels, count }` |
+| `POST` | `/admin/category-tree/reorder` | Atomically batch-updates `parent_category_id` and `rank` with server-side topological cycle protection. | `{ moves: [{ id, parent_category_id, rank }] }` |
+| `POST` | `/admin/category-tree/create` | Creates a category with optional EN/FR fields, `sales_channels`, `image_url`, `parent_category_id`, and `rank`. | `{ name, handle?, description?, name_fr?, handle_fr?, description_fr?, parent_category_id?, rank?, is_active?, is_internal?, sales_channels?, image_url? }` |
+
+*Optional Extended-Backend Media Endpoints (when using a custom `product_category_image` relation):*
+- `GET/POST /admin/categories/:category_id/images`
+- `POST/DELETE /admin/categories/:category_id/images/batch`
+
+> **Note for Next.js Developers:** Your Next.js storefront does **not** need custom `/store/*` routes. Everything configured in the Category Tree Admin is persisted on `product_category` and its `metadata`, and is consumed via Medusa's native Store API (`GET /store/product-categories`).
+
+---
+
+### 2. Storefront API Query (Next.js App Router)
+
+Medusa v2 does **not** automatically sort `category_children` by `rank` or include `rank` on nested children unless explicitly requested in `fields`. Use these query parameters in Next.js:
 
 ```typescript
-// Inspect category metadata for top commercial sellers
-const topSellerIds = category.metadata?.top_sellers || []
+const { product_categories } = await sdk.store.category.list(
+  {
+    limit: 200,
+    include_descendants_tree: true,
+    fields:
+      "*category_children,+category_children.rank,*category_children.category_children,+category_children.category_children.rank,+rank,+metadata,+description,*product_category_image",
+  },
+  {
+    next: { tags: ["categories"], revalidate: 3600 },
+  }
+)
+```
+
+---
+
+### 3. `category.metadata` Schema Reference
+
+| Key | Type | Written By | Next.js Storefront Usage |
+| :--- | :--- | :--- | :--- |
+| `ordered_product_ids` | `string[]` | Products Management (Rank `#1, #2, #3...`) | Default product sort order on category pages |
+| `product_ranks` | `Record<string, number>` | Products Management | Map of `product_id -> rank` |
+| `top_sellers` | `string[]` | Products Management (`⭐ Top Seller`) | Featured / Top Commercial Sellers showcase |
+| `sales_channels` | `string[]` | Storefronts & Media tab | Filter categories per storefront sales channel |
+| `image_url` | `string` | Storefronts & Media tab | Primary category thumbnail URL |
+| `images` | `Array<{ id, url, type }>` | Storefronts & Media tab | Gallery images (`type: "thumbnail" \| "image"`) |
+| `youtube_urls` | `string[]` | YouTube Videos tab | Demo/guide YouTube URLs (legacy: `youtube_url`, `youtube_link`, `video_url`) |
+| `youtube_urls_fr` | `string[]` | YouTube Videos tab | Optional French YouTube URLs (legacy: `youtube_url_fr`, `youtube_link_fr`) |
+| `name_fr` | `string` | General & Ranking tab / Create | French category title override |
+| `handle_fr` | `string` | General & Ranking tab / Create | French category slug override |
+| `description_fr` | `string` | General & Ranking tab / Create | French category description override |
+| `table_mode` | `"none" \| "image" \| "grid"` | Comparison Table tab | Controls category comparison/pricing table display |
+| `table_image_url` | `string` | Comparison Table tab | Table image URL (plus `table_image_url_fr`, `table_image_alt`) |
+| `table_data` | `{ headers, rows }` | Comparison Table tab | Structured grid data when `table_mode === "grid"` |
+
+---
+
+### 4. Next.js Helper Snippets
+
+#### A. Recursive Sibling Rank Sorting (Navigation & Subcategory Grids)
+```typescript
+export function sortCategoryTreeByRank<
+  T extends { id?: string; name?: string | null; rank?: number | null; category_children?: T[] }
+>(categories: T[]): T[] {
+  return [...categories]
+    .sort((a, b) => {
+      const rankA = typeof a.rank === "number" ? a.rank : 999
+      const rankB = typeof b.rank === "number" ? b.rank : 999
+      if (rankA !== rankB) return rankA - rankB
+      const nameComp = (a.name || "").localeCompare(b.name || "")
+      if (nameComp !== 0) return nameComp
+      return (a.id || "").localeCompare(b.id || "")
+    })
+    .map((cat) => ({
+      ...cat,
+      category_children: cat.category_children?.length
+        ? sortCategoryTreeByRank(cat.category_children)
+        : [],
+    }))
+}
+```
+
+#### B. Sales Channel Filtering
+```typescript
+export function isCategoryInSalesChannel(
+  category: { metadata?: Record<string, any> | null },
+  salesChannelId: string
+): boolean {
+  const allowed = category.metadata?.sales_channels
+  if (allowed === undefined || allowed === null) return true
+  if (Array.isArray(allowed)) return allowed.includes(salesChannelId)
+  return true
+}
+```
+
+#### C. Product Ranking & Top Sellers Resolution
+```typescript
+// 1. Sort category products by Admin Rank (ordered_product_ids)
+const orderedIds: string[] = Array.isArray(category.metadata?.ordered_product_ids)
+  ? category.metadata.ordered_product_ids
+  : []
+
+if (orderedIds.length > 0) {
+  const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]))
+  products.sort((a, b) => (orderMap.get(a.id) ?? 9999) - (orderMap.get(b.id) ?? 9999))
+}
+
+// 2. Fetch strict Top Sellers (starred in Admin)
+const topSellerIds: string[] = Array.isArray(category.metadata?.top_sellers)
+  ? category.metadata.top_sellers
+  : []
 
 if (topSellerIds.length > 0) {
-  // Fetch top seller products and place them first in designated order
-  const { products: topProducts } = await getProductsList({
-    queryParams: { id: topSellerIds },
-  })
+  const { products: topProducts } = await sdk.store.product.list({ id: topSellerIds })
   topProducts.sort((a, b) => topSellerIds.indexOf(a.id) - topSellerIds.indexOf(b.id))
-  
-  // Fill remaining slots from the general category pool without duplicates
-  return [...topProducts, ...otherCategoryProducts]
+}
+```
+
+#### D. Category Media & YouTube Resolution
+```typescript
+export function getCategoryThumbnailUrl(category: any): string | null {
+  const relationImages = category.product_category_image || []
+  const metaImages = Array.isArray(category.metadata?.images) ? category.metadata.images : []
+  const all = [...relationImages, ...metaImages]
+
+  const thumb = all.find((img) => img?.type?.toLowerCase() === "thumbnail")
+  return thumb?.url || category.metadata?.image_url || all[0]?.url || null
+}
+
+export function getCategoryYoutubeUrls(category: any, isFrench = false): string[] {
+  const meta = category.metadata || {}
+  const list = isFrench && Array.isArray(meta.youtube_urls_fr) && meta.youtube_urls_fr.length > 0
+    ? meta.youtube_urls_fr
+    : meta.youtube_urls
+  return Array.isArray(list) ? list : []
 }
 ```
 
