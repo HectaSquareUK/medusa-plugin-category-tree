@@ -44,6 +44,9 @@ export declare const CreateCategoryTreeBodySchema: z.ZodObject<{
     name: z.ZodString;
     handle: z.ZodOptional<z.ZodString>;
     description: z.ZodOptional<z.ZodString>;
+    name_fr: z.ZodOptional<z.ZodString>;
+    handle_fr: z.ZodOptional<z.ZodString>;
+    description_fr: z.ZodOptional<z.ZodString>;
     parent_category_id: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     rank: z.ZodOptional<z.ZodNumber>;
     is_active: z.ZodDefault<z.ZodBoolean>;
@@ -59,6 +62,9 @@ export declare const CreateCategoryTreeBodySchema: z.ZodObject<{
     is_internal?: boolean;
     description?: string;
     sales_channels?: string[];
+    name_fr?: string;
+    handle_fr?: string;
+    description_fr?: string;
     image_url?: string;
 }, {
     name?: string;
@@ -69,6 +75,9 @@ export declare const CreateCategoryTreeBodySchema: z.ZodObject<{
     is_internal?: boolean;
     description?: string;
     sales_channels?: string[];
+    name_fr?: string;
+    handle_fr?: string;
+    description_fr?: string;
     image_url?: string;
 }>;
 export type CreateCategoryTreeBody = z.infer<typeof CreateCategoryTreeBodySchema>;

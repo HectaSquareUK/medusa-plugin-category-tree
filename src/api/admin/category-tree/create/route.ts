@@ -2,8 +2,20 @@ import {
   AuthenticatedMedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
-import { MedusaError, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
+import crypto from "crypto"
 import { CreateCategoryTreeBodySchema } from "../validators"
+
+function normalizeSlug(value?: string | null): string {
+  if (!value) return ""
+  return String(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[’']/g, "-")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
 
 export const POST = async (
   req: AuthenticatedMedusaRequest,
@@ -21,6 +33,9 @@ export const POST = async (
     name,
     handle: customHandle,
     description,
+    name_fr,
+    handle_fr,
+    description_fr,
     parent_category_id,
     rank,
     is_active,
@@ -33,10 +48,14 @@ export const POST = async (
 
   const handle =
     customHandle?.trim() ||
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
+    normalizeSlug(name)
+
+  const trimmedNameFr = name_fr?.trim() || undefined
+  const trimmedDescFr = description_fr?.trim() || undefined
+  const computedHandleFr =
+    normalizeSlug(handle_fr?.trim()) ||
+    (trimmedNameFr ? normalizeSlug(trimmedNameFr) : "") ||
+    undefined
 
   const metadata: Record<string, any> = {}
   if (Array.isArray(sales_channels) && sales_channels.length > 0) {
@@ -46,6 +65,9 @@ export const POST = async (
     metadata.thumbnail = image_url
     metadata.image = image_url
   }
+  if (trimmedNameFr) metadata.name_fr = trimmedNameFr
+  if (computedHandleFr) metadata.handle_fr = computedHandleFr
+  if (trimmedDescFr) metadata.description_fr = trimmedDescFr
 
   const category = await productModule.createProductCategories({
     name,
@@ -57,6 +79,39 @@ export const POST = async (
     is_internal,
     metadata,
   })
+
+  if (category?.id && (trimmedNameFr || trimmedDescFr)) {
+    try {
+      const pg = req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION) as any
+      const trPayload: Record<string, string> = {}
+      if (trimmedNameFr) trPayload.name = trimmedNameFr
+      if (trimmedDescFr) trPayload.description = trimmedDescFr
+      const newId = `trans_${crypto.randomBytes(12).toString("hex")}`
+      await pg.raw(
+        `
+          INSERT INTO translation (id, reference_id, reference, locale_code, translations, created_at, updated_at)
+          VALUES (?, ?, 'product_category', 'fr-CA', ?::jsonb, NOW(), NOW())
+        `,
+        [newId, category.id, JSON.stringify(trPayload)]
+      )
+    } catch (_) { }
+  }
+
+  try {
+    const eventBus = req.scope.resolve(Modules.EVENT_BUS) as any
+    if (eventBus?.emit && category?.id) {
+      await eventBus.emit({
+        name: "product-category.created",
+        data: { id: category.id },
+      })
+      if (trimmedNameFr || trimmedDescFr) {
+        await eventBus.emit({
+          name: "translation.updated",
+          data: { reference_id: category.id, reference: "product_category" },
+        })
+      }
+    }
+  } catch (_) {}
 
   res.status(201).json({
     category: {

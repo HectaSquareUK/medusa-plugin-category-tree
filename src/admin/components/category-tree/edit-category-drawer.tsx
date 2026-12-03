@@ -8,10 +8,19 @@ import { ArrowsPointingOut, ArrowUpRightMicro } from "@medusajs/icons"
 import { CategoryTreeNode, SalesChannelInfo } from "./types"
 import { CategoryProductsManager } from "./category-products-manager"
 import { sdk } from "../../lib/sdk"
-import { GalleryImage, EditTab, SaveNotification, extractYouTubeVideoId } from "./edit-category/types"
+import {
+  GalleryImage,
+  EditTab,
+  SaveNotification,
+  extractYouTubeVideoId,
+  TableMode,
+  DynamicTableData,
+} from "./edit-category/types"
 import { GeneralTab } from "./edit-category/general-tab"
 import { MediaTab } from "./edit-category/media-tab"
 import { YoutubeTab } from "./edit-category/youtube-tab"
+import { TableTab } from "./edit-category/table-tab"
+import { getDefaultCategoryTablePreset } from "./edit-category/default-category-tables"
 
 export interface EditCategoryDrawerProps {
   open: boolean
@@ -44,6 +53,15 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
   // Form Fields
   const [name, setName] = useState(category.name || "")
   const [handle, setHandle] = useState(category.handle || "")
+  const [nameFr, setNameFr] = useState(
+    ((category.metadata as any)?.name_fr as string) || ""
+  )
+  const [handleFr, setHandleFr] = useState(
+    ((category.metadata as any)?.handle_fr as string) || ""
+  )
+  const [descriptionFr, setDescriptionFr] = useState(
+    ((category.metadata as any)?.description_fr as string) || ""
+  )
   const [description, setDescription] = useState(
     category.description || (category.metadata as any)?.description || ""
   )
@@ -55,7 +73,7 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
     category.sales_channels || salesChannels.map((s) => s.id)
   )
 
-  // YouTube Videos
+  // YouTube Videos (Primary + Optional French override)
   const [youtubeUrls, setYoutubeUrls] = useState<string[]>(() => {
     const meta = category.metadata as Record<string, any> | null
     const urls: string[] = []
@@ -72,6 +90,22 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
   })
   const [newYoutubeInput, setNewYoutubeInput] = useState("")
 
+  const [youtubeUrlsFr, setYoutubeUrlsFr] = useState<string[]>(() => {
+    const meta = category.metadata as Record<string, any> | null
+    const urls: string[] = []
+    if (meta?.youtube_urls_fr && Array.isArray(meta.youtube_urls_fr)) {
+      meta.youtube_urls_fr.forEach((u) => typeof u === "string" && u.trim() && urls.push(u.trim()))
+    } else if (meta?.youtube_url_fr && typeof meta.youtube_url_fr === "string" && meta.youtube_url_fr.trim()) {
+      urls.push(meta.youtube_url_fr.trim())
+    } else if (meta?.youtube_link_fr && typeof meta.youtube_link_fr === "string" && meta.youtube_link_fr.trim()) {
+      urls.push(meta.youtube_link_fr.trim())
+    } else if (meta?.video_url_fr && typeof meta.video_url_fr === "string" && meta.video_url_fr.trim()) {
+      urls.push(meta.video_url_fr.trim())
+    }
+    return urls
+  })
+  const [newYoutubeInputFr, setNewYoutubeInputFr] = useState("")
+
   // Metadata & Media
   const [currentMetadata, setCurrentMetadata] = useState<Record<string, any>>(
     (category.metadata as Record<string, any>) || {}
@@ -79,6 +113,60 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
   const [categoryImages, setCategoryImages] = useState<GalleryImage[]>([])
   const [manualImageUrl, setManualImageUrl] = useState("")
   const [isUploading, setIsUploading] = useState(false)
+
+  // Comparison Table (Image or Excel-like Sheet)
+  const defaultTablePreset = getDefaultCategoryTablePreset(category.handle)
+  const initialMeta = (category.metadata as Record<string, any>) || {}
+  const hasExplicitTableConfig = Boolean(initialMeta.table_mode)
+
+  const [tableMode, setTableMode] = useState<TableMode>(() => {
+    const mode = initialMeta.table_mode as TableMode | undefined
+    if (mode === "none" || mode === "image" || mode === "grid") return mode
+    if (initialMeta.table_image_url) return "image"
+    if (initialMeta.table_data?.headers?.length || initialMeta.table_data?.rows?.length) return "grid"
+    return defaultTablePreset ? "grid" : "none"
+  })
+  const [tableImageUrl, setTableImageUrl] = useState<string>(
+    typeof initialMeta.table_image_url === "string" ? initialMeta.table_image_url : ""
+  )
+  const [tableImageUrlFr, setTableImageUrlFr] = useState<string>(
+    typeof initialMeta.table_image_url_fr === "string" ? initialMeta.table_image_url_fr : ""
+  )
+  const [tableImageAlt, setTableImageAlt] = useState<string>(
+    typeof initialMeta.table_image_alt === "string" ? initialMeta.table_image_alt : ""
+  )
+  const [tableData, setTableData] = useState<DynamicTableData>(() => {
+    if (initialMeta.table_data && Array.isArray(initialMeta.table_data.headers)) {
+      return {
+        title: initialMeta.table_data.title || "",
+        subtitle: initialMeta.table_data.subtitle || "",
+        headers: [...initialMeta.table_data.headers],
+        rows: Array.isArray(initialMeta.table_data.rows)
+          ? initialMeta.table_data.rows.map((r: any) => (Array.isArray(r) ? [...r] : []))
+          : [],
+        highlight_column: initialMeta.table_data.highlight_column ?? null,
+      }
+    }
+    if (defaultTablePreset) {
+      return {
+        title: defaultTablePreset.title || "",
+        subtitle: defaultTablePreset.subtitle || "",
+        headers: [...defaultTablePreset.headers],
+        rows: defaultTablePreset.rows.map((r) => [...r]),
+        highlight_column: defaultTablePreset.highlight_column ?? null,
+      }
+    }
+    return {
+      title: "",
+      subtitle: "",
+      headers: ["Feature / Product", "Option A", "Option B"],
+      rows: [
+        ["Price", "", ""],
+        ["Specs", "", ""],
+      ],
+      highlight_column: null,
+    }
+  })
 
   // Submission States
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -256,10 +344,13 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
     triggerSaveNotification("success", "Designated as category thumbnail (click Save Category)")
   }
 
-  // Set selected image as Hero Banner
+  // Set selected image as Hero Banner (decoupled from Thumbnail)
   const handleSetBanner = (img: GalleryImage) => {
     setIsDirty(true)
     setShowDiscardConfirm(false)
+    if (imageUrl === img.url) {
+      setImageUrl("")
+    }
     setCategoryImages((prev) =>
       prev.map((item) => {
         if (item.url === img.url) return { ...item, type: "banner" }
@@ -300,10 +391,12 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
       (i) => i.url !== img.url && (img.id ? i.id !== img.id : true)
     )
     const nextThumb =
-      remaining.find((i) => i.type === "thumbnail") || remaining[0] || null
+      remaining.find((i) => i.type === "thumbnail") ||
+      remaining.find((i) => i.type !== "banner") ||
+      null
     const nextBanner =
       remaining.find((i) => i.type === "banner") ||
-      (remaining.length > 1 ? remaining.find((i) => i.url !== nextThumb?.url) : null) ||
+      remaining.find((i) => i.type !== "thumbnail" && i.url !== nextThumb?.url) ||
       null
 
     setCategoryImages(remaining)
@@ -315,7 +408,7 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
       thumbnail: nextThumb ? nextThumb.url : null,
       image_url: nextThumb ? nextThumb.url : null,
       banner: nextBanner ? nextBanner.url : null,
-      image: (nextBanner?.url || nextThumb?.url) || null,
+      image: nextBanner ? nextBanner.url : null,
     }
     setCurrentMetadata(updatedMeta)
 
@@ -350,9 +443,24 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
     }
   }
 
-  // YouTube handlers
-  const handleAddYoutube = async () => {
-    const raw = newYoutubeInput.trim()
+  const buildYoutubeMetaPatch = (target: "primary" | "fr", nextUrls: string[]) =>
+    target === "fr"
+      ? {
+          youtube_urls_fr: nextUrls,
+          youtube_url_fr: nextUrls[0] || null,
+          youtube_link_fr: nextUrls[0] || null,
+          video_url_fr: nextUrls[0] || null,
+        }
+      : {
+          youtube_urls: nextUrls,
+          youtube_url: nextUrls[0] || null,
+          youtube_link: nextUrls[0] || null,
+          video_url: nextUrls[0] || null,
+        }
+
+  // YouTube handlers (shared for Primary / French — staged until Save Category)
+  const addYoutubeForLocale = (target: "primary" | "fr") => {
+    const raw = (target === "fr" ? newYoutubeInputFr : newYoutubeInput).trim()
     if (!raw) return
     const id = extractYouTubeVideoId(raw)
     if (!id) {
@@ -361,66 +469,96 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
       return
     }
     const cleanUrl = `https://www.youtube.com/watch?v=${id}`
-    if (youtubeUrls.includes(cleanUrl)) {
+    const currentList = target === "fr" ? youtubeUrlsFr : youtubeUrls
+    if (currentList.some((u) => extractYouTubeVideoId(u) === id || u === cleanUrl)) {
       toast.error("Video already added")
       triggerSaveNotification("error", "Video already added")
       return
     }
-    const nextUrls = [...youtubeUrls, cleanUrl]
-    setYoutubeUrls(nextUrls)
-    setNewYoutubeInput("")
-
-    const updatedMeta = {
-      ...(currentMetadata || {}),
-      youtube_urls: nextUrls,
-      youtube_url: nextUrls[0] || null,
-      youtube_link: nextUrls[0] || null,
-      video_url: nextUrls[0] || null,
+    const nextUrls = [...currentList, cleanUrl]
+    if (target === "fr") {
+      setYoutubeUrlsFr(nextUrls)
+      setNewYoutubeInputFr("")
+    } else {
+      setYoutubeUrls(nextUrls)
+      setNewYoutubeInput("")
     }
-    setCurrentMetadata(updatedMeta)
 
-    try {
-      await sdk.admin.productCategory.update(category.id, {
-        metadata: updatedMeta,
-      })
-      onSuccess({
-        ...category,
-        metadata: updatedMeta,
-      })
-      toast.success("YouTube video added and saved")
-      triggerSaveNotification("success", "YouTube video added and saved!")
-    } catch {
-      toast.success("YouTube video added")
-      triggerSaveNotification("success", "YouTube video added!")
-    }
+    setCurrentMetadata((prev) => ({
+      ...(prev || {}),
+      ...buildYoutubeMetaPatch(target, nextUrls),
+    }))
+    setIsDirty(true)
+    setShowDiscardConfirm(false)
+    const label = target === "fr" ? "French YouTube video" : "YouTube video"
+    toast.success(`${label} added (click Save Category to persist)`)
+    triggerSaveNotification("success", `${label} added (click Save Category)`)
   }
 
-  const handleRemoveYoutube = async (urlToRemove: string) => {
-    const nextUrls = youtubeUrls.filter((u) => u !== urlToRemove)
-    setYoutubeUrls(nextUrls)
-    const updatedMeta = {
-      ...(currentMetadata || {}),
-      youtube_urls: nextUrls,
-      youtube_url: nextUrls[0] || null,
-      youtube_link: nextUrls[0] || null,
-      video_url: nextUrls[0] || null,
+  const removeYoutubeForLocale = (target: "primary" | "fr", indexToRemove: number) => {
+    const currentList = target === "fr" ? youtubeUrlsFr : youtubeUrls
+    if (indexToRemove < 0 || indexToRemove >= currentList.length) return
+    const nextUrls = currentList.filter((_, idx) => idx !== indexToRemove)
+    if (target === "fr") {
+      setYoutubeUrlsFr(nextUrls)
+    } else {
+      setYoutubeUrls(nextUrls)
     }
-    setCurrentMetadata(updatedMeta)
+    setCurrentMetadata((prev) => ({
+      ...(prev || {}),
+      ...buildYoutubeMetaPatch(target, nextUrls),
+    }))
+    setIsDirty(true)
+    setShowDiscardConfirm(false)
+    toast.info("Video removed (click Save Category to persist)")
+    triggerSaveNotification("success", "Video removed (click Save Category)")
+  }
 
-    try {
-      await sdk.admin.productCategory.update(category.id, {
-        metadata: updatedMeta,
-      })
-      onSuccess({
-        ...category,
-        metadata: updatedMeta,
-      })
-      toast.success("Video removed and changes saved")
-      triggerSaveNotification("success", "Video removed and changes saved!")
-    } catch {
-      toast.info("Video removed (remember to save)")
-      triggerSaveNotification("error", "Video removed locally (click Save Category)")
+  const moveYoutubeForLocale = (
+    target: "primary" | "fr",
+    fromIndex: number,
+    direction: "up" | "down"
+  ) => {
+    const toIndex = direction === "up" ? fromIndex - 1 : fromIndex + 1
+    const currentList = target === "fr" ? youtubeUrlsFr : youtubeUrls
+    if (
+      fromIndex < 0 ||
+      fromIndex >= currentList.length ||
+      toIndex < 0 ||
+      toIndex >= currentList.length
+    ) {
+      return
     }
+
+    const reorder = (prev: string[]) => {
+      if (
+        fromIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex < 0 ||
+        toIndex >= prev.length
+      ) {
+        return prev
+      }
+      const copy = [...prev]
+      const [item] = copy.splice(fromIndex, 1)
+      if (!item) return prev
+      copy.splice(toIndex, 0, item)
+      return copy
+    }
+
+    const nextUrls = reorder(currentList)
+    if (target === "fr") {
+      setYoutubeUrlsFr(reorder)
+    } else {
+      setYoutubeUrls(reorder)
+    }
+    setCurrentMetadata((metaPrev) => ({
+      ...(metaPrev || {}),
+      ...buildYoutubeMetaPatch(target, nextUrls),
+    }))
+    setIsDirty(true)
+    setShowDiscardConfirm(false)
+    triggerSaveNotification("success", "Video rank updated (click Save Category)")
   }
 
   // Submit / Save Category
@@ -441,29 +579,51 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
     try {
       const thumbImg =
         categoryImages.find((img) => img.type === "thumbnail") ||
-        categoryImages[0] ||
+        categoryImages.find((img) => img.type !== "banner") ||
         null
       const bannerImg =
         categoryImages.find((img) => img.type === "banner") ||
-        (categoryImages.length > 1 ? categoryImages.find((img) => img.url !== thumbImg?.url) : null) ||
+        categoryImages.find((img) => img.type !== "thumbnail" && img.url !== thumbImg?.url) ||
         null
 
       const descValue = description.trim()
+      const trimmedNameFr = nameFr.trim()
+      const normalizedHandleFr = (handleFr.trim() || trimmedNameFr)
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[’']/g, "-")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+      const trimmedDescFr = descriptionFr.trim()
 
       const updatedMetadata: Record<string, any> = {
         ...(currentMetadata || {}),
         description: descValue || null,
+        name_fr: trimmedNameFr || null,
+        handle_fr: normalizedHandleFr || null,
+        description_fr: trimmedDescFr || null,
         sales_channels: selectedChannels,
         youtube_urls: youtubeUrls,
         youtube_url: youtubeUrls[0] || null,
         youtube_link: youtubeUrls[0] || null,
         video_url: youtubeUrls[0] || null,
+        youtube_urls_fr: youtubeUrlsFr,
+        youtube_url_fr: youtubeUrlsFr[0] || null,
+        youtube_link_fr: youtubeUrlsFr[0] || null,
+        video_url_fr: youtubeUrlsFr[0] || null,
         images: categoryImages,
         thumbnail: thumbImg ? thumbImg.url : null,
         image_url: thumbImg ? thumbImg.url : null,
         banner: bannerImg ? bannerImg.url : null,
-        image: (bannerImg?.url || thumbImg?.url) || null,
+        image: bannerImg ? bannerImg.url : null,
+        table_mode: tableMode,
+        table_image_url: tableImageUrl.trim() || null,
+        table_image_url_fr: tableImageUrlFr.trim() || null,
+        table_image_alt: tableImageAlt.trim() || null,
+        table_data: tableMode === "grid" ? tableData : currentMetadata?.table_data ?? null,
       }
+      setCurrentMetadata(updatedMetadata)
 
       // Safe description: sending "" when blank prevents 400 Bad Request
       await sdk.admin.productCategory.update(category.id, {
@@ -475,6 +635,20 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
         is_internal: isInternal,
         metadata: updatedMetadata,
       })
+
+      // Also sync French name/description into Medusa native translation table (non-blocking)
+      if (trimmedNameFr || trimmedDescFr) {
+        await sdk.client
+          .fetch("/admin/category-tree/translations", {
+            method: "POST",
+            body: {
+              category_id: category.id,
+              name_fr: trimmedNameFr || null,
+              description_fr: trimmedDescFr || null,
+            },
+          })
+          .catch(() => {})
+      }
 
       const updated: CategoryTreeNode = {
         ...category,
@@ -626,9 +800,25 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
               }`}
             >
               <span>YouTube Videos</span>
-              {youtubeUrls.length > 0 && (
+              {youtubeUrls.length + youtubeUrlsFr.length > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
-                  {youtubeUrls.length}
+                  {youtubeUrls.length + youtubeUrlsFr.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("table")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
+                activeTab === "table"
+                  ? "border-blue-600 text-blue-600 font-semibold"
+                  : "border-transparent text-ui-fg-muted hover:text-ui-fg-base"
+              }`}
+            >
+              <span>Table</span>
+              {tableMode !== "none" && (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                  {tableMode === "image" ? "IMG" : "SHEET"}
                 </span>
               )}
             </button>
@@ -643,6 +833,12 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
               setName={setName}
               handle={handle}
               setHandle={setHandle}
+              nameFr={nameFr}
+              setNameFr={setNameFr}
+              handleFr={handleFr}
+              setHandleFr={setHandleFr}
+              descriptionFr={descriptionFr}
+              setDescriptionFr={setDescriptionFr}
               rank={rank}
               setRank={setRank}
               description={description}
@@ -691,8 +887,33 @@ const EditCategoryDrawerContent: React.FC<EditCategoryDrawerContentProps> = ({
               youtubeUrls={youtubeUrls}
               newYoutubeInput={newYoutubeInput}
               setNewYoutubeInput={setNewYoutubeInput}
-              handleAddYoutube={handleAddYoutube}
-              handleRemoveYoutube={handleRemoveYoutube}
+              handleAddYoutube={() => addYoutubeForLocale("primary")}
+              handleRemoveYoutube={(idx) => removeYoutubeForLocale("primary", idx)}
+              handleMoveYoutube={(idx, dir) => moveYoutubeForLocale("primary", idx, dir)}
+              youtubeUrlsFr={youtubeUrlsFr}
+              newYoutubeInputFr={newYoutubeInputFr}
+              setNewYoutubeInputFr={setNewYoutubeInputFr}
+              handleAddYoutubeFr={() => addYoutubeForLocale("fr")}
+              handleRemoveYoutubeFr={(idx) => removeYoutubeForLocale("fr", idx)}
+              handleMoveYoutubeFr={(idx, dir) => moveYoutubeForLocale("fr", idx, dir)}
+            />
+          )}
+
+          {activeTab === "table" && (
+            <TableTab
+              tableMode={tableMode}
+              setTableMode={setTableMode}
+              tableImageUrl={tableImageUrl}
+              setTableImageUrl={setTableImageUrl}
+              tableImageUrlFr={tableImageUrlFr}
+              setTableImageUrlFr={setTableImageUrlFr}
+              tableImageAlt={tableImageAlt}
+              setTableImageAlt={setTableImageAlt}
+              tableData={tableData}
+              setTableData={setTableData}
+              defaultPreset={defaultTablePreset}
+              hasExplicitConfig={hasExplicitTableConfig}
+              onDirty={handleMarkDirty}
             />
           )}
         </Drawer.Body>

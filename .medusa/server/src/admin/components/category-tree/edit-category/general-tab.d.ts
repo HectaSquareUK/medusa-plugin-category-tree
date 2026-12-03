@@ -4,6 +4,12 @@ interface GeneralTabProps {
     setName: (val: string) => void;
     handle: string;
     setHandle: (val: string) => void;
+    nameFr: string;
+    setNameFr: (val: string) => void;
+    handleFr: string;
+    setHandleFr: (val: string) => void;
+    descriptionFr: string;
+    setDescriptionFr: (val: string) => void;
     rank: number;
     setRank: React.Dispatch<React.SetStateAction<number>>;
     description: string;

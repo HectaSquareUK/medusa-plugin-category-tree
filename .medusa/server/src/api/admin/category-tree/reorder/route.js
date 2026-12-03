@@ -74,6 +74,16 @@ const POST = async (req, res) => {
         }
         throw new utils_1.MedusaError(utils_1.MedusaError.Types.UNEXPECTED_STATE, `Failed to apply category reorder: ${err.message}`);
     }
+    try {
+        const eventBus = req.scope.resolve(utils_1.Modules.EVENT_BUS);
+        if (eventBus?.emit && applied.length > 0) {
+            await eventBus.emit(applied.map((id) => ({
+                name: "product-category.updated",
+                data: { id },
+            })));
+        }
+    }
+    catch (_) { }
     res.json({
         success: true,
         updated_count: moves.length,

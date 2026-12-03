@@ -11,6 +11,8 @@ const types_1 = require("./edit-category/types");
 const general_tab_1 = require("./edit-category/general-tab");
 const media_tab_1 = require("./edit-category/media-tab");
 const youtube_tab_1 = require("./edit-category/youtube-tab");
+const table_tab_1 = require("./edit-category/table-tab");
+const default_category_tables_1 = require("./edit-category/default-category-tables");
 const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess, onDeleteSuccess, }) => {
     // Navigation & View Mode
     const [activeTab, setActiveTab] = (0, react_1.useState)("general");
@@ -18,13 +20,16 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
     // Form Fields
     const [name, setName] = (0, react_1.useState)(category.name || "");
     const [handle, setHandle] = (0, react_1.useState)(category.handle || "");
+    const [nameFr, setNameFr] = (0, react_1.useState)(category.metadata?.name_fr || "");
+    const [handleFr, setHandleFr] = (0, react_1.useState)(category.metadata?.handle_fr || "");
+    const [descriptionFr, setDescriptionFr] = (0, react_1.useState)(category.metadata?.description_fr || "");
     const [description, setDescription] = (0, react_1.useState)(category.description || category.metadata?.description || "");
     const [imageUrl, setImageUrl] = (0, react_1.useState)(category.image_url || "");
     const [rank, setRank] = (0, react_1.useState)(category.rank ?? 0);
     const [isActive, setIsActive] = (0, react_1.useState)(Boolean(category.is_active));
     const [isInternal, setIsInternal] = (0, react_1.useState)(Boolean(category.is_internal));
     const [selectedChannels, setSelectedChannels] = (0, react_1.useState)(category.sales_channels || salesChannels.map((s) => s.id));
-    // YouTube Videos
+    // YouTube Videos (Primary + Optional French override)
     const [youtubeUrls, setYoutubeUrls] = (0, react_1.useState)(() => {
         const meta = category.metadata;
         const urls = [];
@@ -43,11 +48,78 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
         return urls;
     });
     const [newYoutubeInput, setNewYoutubeInput] = (0, react_1.useState)("");
+    const [youtubeUrlsFr, setYoutubeUrlsFr] = (0, react_1.useState)(() => {
+        const meta = category.metadata;
+        const urls = [];
+        if (meta?.youtube_urls_fr && Array.isArray(meta.youtube_urls_fr)) {
+            meta.youtube_urls_fr.forEach((u) => typeof u === "string" && u.trim() && urls.push(u.trim()));
+        }
+        else if (meta?.youtube_url_fr && typeof meta.youtube_url_fr === "string" && meta.youtube_url_fr.trim()) {
+            urls.push(meta.youtube_url_fr.trim());
+        }
+        else if (meta?.youtube_link_fr && typeof meta.youtube_link_fr === "string" && meta.youtube_link_fr.trim()) {
+            urls.push(meta.youtube_link_fr.trim());
+        }
+        else if (meta?.video_url_fr && typeof meta.video_url_fr === "string" && meta.video_url_fr.trim()) {
+            urls.push(meta.video_url_fr.trim());
+        }
+        return urls;
+    });
+    const [newYoutubeInputFr, setNewYoutubeInputFr] = (0, react_1.useState)("");
     // Metadata & Media
     const [currentMetadata, setCurrentMetadata] = (0, react_1.useState)(category.metadata || {});
     const [categoryImages, setCategoryImages] = (0, react_1.useState)([]);
     const [manualImageUrl, setManualImageUrl] = (0, react_1.useState)("");
     const [isUploading, setIsUploading] = (0, react_1.useState)(false);
+    // Comparison Table (Image or Excel-like Sheet)
+    const defaultTablePreset = (0, default_category_tables_1.getDefaultCategoryTablePreset)(category.handle);
+    const initialMeta = category.metadata || {};
+    const hasExplicitTableConfig = Boolean(initialMeta.table_mode);
+    const [tableMode, setTableMode] = (0, react_1.useState)(() => {
+        const mode = initialMeta.table_mode;
+        if (mode === "none" || mode === "image" || mode === "grid")
+            return mode;
+        if (initialMeta.table_image_url)
+            return "image";
+        if (initialMeta.table_data?.headers?.length || initialMeta.table_data?.rows?.length)
+            return "grid";
+        return defaultTablePreset ? "grid" : "none";
+    });
+    const [tableImageUrl, setTableImageUrl] = (0, react_1.useState)(typeof initialMeta.table_image_url === "string" ? initialMeta.table_image_url : "");
+    const [tableImageUrlFr, setTableImageUrlFr] = (0, react_1.useState)(typeof initialMeta.table_image_url_fr === "string" ? initialMeta.table_image_url_fr : "");
+    const [tableImageAlt, setTableImageAlt] = (0, react_1.useState)(typeof initialMeta.table_image_alt === "string" ? initialMeta.table_image_alt : "");
+    const [tableData, setTableData] = (0, react_1.useState)(() => {
+        if (initialMeta.table_data && Array.isArray(initialMeta.table_data.headers)) {
+            return {
+                title: initialMeta.table_data.title || "",
+                subtitle: initialMeta.table_data.subtitle || "",
+                headers: [...initialMeta.table_data.headers],
+                rows: Array.isArray(initialMeta.table_data.rows)
+                    ? initialMeta.table_data.rows.map((r) => (Array.isArray(r) ? [...r] : []))
+                    : [],
+                highlight_column: initialMeta.table_data.highlight_column ?? null,
+            };
+        }
+        if (defaultTablePreset) {
+            return {
+                title: defaultTablePreset.title || "",
+                subtitle: defaultTablePreset.subtitle || "",
+                headers: [...defaultTablePreset.headers],
+                rows: defaultTablePreset.rows.map((r) => [...r]),
+                highlight_column: defaultTablePreset.highlight_column ?? null,
+            };
+        }
+        return {
+            title: "",
+            subtitle: "",
+            headers: ["Feature / Product", "Option A", "Option B"],
+            rows: [
+                ["Price", "", ""],
+                ["Specs", "", ""],
+            ],
+            highlight_column: null,
+        };
+    });
     // Submission States
     const [isSubmitting, setIsSubmitting] = (0, react_1.useState)(false);
     const [isDeleting, setIsDeleting] = (0, react_1.useState)(false);
@@ -208,10 +280,13 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
         ui_1.toast.success("Designated as category thumbnail (Nav & Cards)");
         triggerSaveNotification("success", "Designated as category thumbnail (click Save Category)");
     };
-    // Set selected image as Hero Banner
+    // Set selected image as Hero Banner (decoupled from Thumbnail)
     const handleSetBanner = (img) => {
         setIsDirty(true);
         setShowDiscardConfirm(false);
+        if (imageUrl === img.url) {
+            setImageUrl("");
+        }
         setCategoryImages((prev) => prev.map((item) => {
             if (item.url === img.url)
                 return { ...item, type: "banner" };
@@ -247,9 +322,11 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
     // Delete category image
     const handleDeleteImage = async (img) => {
         const remaining = categoryImages.filter((i) => i.url !== img.url && (img.id ? i.id !== img.id : true));
-        const nextThumb = remaining.find((i) => i.type === "thumbnail") || remaining[0] || null;
+        const nextThumb = remaining.find((i) => i.type === "thumbnail") ||
+            remaining.find((i) => i.type !== "banner") ||
+            null;
         const nextBanner = remaining.find((i) => i.type === "banner") ||
-            (remaining.length > 1 ? remaining.find((i) => i.url !== nextThumb?.url) : null) ||
+            remaining.find((i) => i.type !== "thumbnail" && i.url !== nextThumb?.url) ||
             null;
         setCategoryImages(remaining);
         setImageUrl(nextThumb ? nextThumb.url : "");
@@ -259,7 +336,7 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
             thumbnail: nextThumb ? nextThumb.url : null,
             image_url: nextThumb ? nextThumb.url : null,
             banner: nextBanner ? nextBanner.url : null,
-            image: (nextBanner?.url || nextThumb?.url) || null,
+            image: nextBanner ? nextBanner.url : null,
         };
         setCurrentMetadata(updatedMeta);
         if (img.id) {
@@ -293,9 +370,22 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
             triggerSaveNotification("error", "Image removed locally (click Save Category)");
         }
     };
-    // YouTube handlers
-    const handleAddYoutube = async () => {
-        const raw = newYoutubeInput.trim();
+    const buildYoutubeMetaPatch = (target, nextUrls) => target === "fr"
+        ? {
+            youtube_urls_fr: nextUrls,
+            youtube_url_fr: nextUrls[0] || null,
+            youtube_link_fr: nextUrls[0] || null,
+            video_url_fr: nextUrls[0] || null,
+        }
+        : {
+            youtube_urls: nextUrls,
+            youtube_url: nextUrls[0] || null,
+            youtube_link: nextUrls[0] || null,
+            video_url: nextUrls[0] || null,
+        };
+    // YouTube handlers (shared for Primary / French — staged until Save Category)
+    const addYoutubeForLocale = (target) => {
+        const raw = (target === "fr" ? newYoutubeInputFr : newYoutubeInput).trim();
         if (!raw)
             return;
         const id = (0, types_1.extractYouTubeVideoId)(raw);
@@ -305,64 +395,88 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
             return;
         }
         const cleanUrl = `https://www.youtube.com/watch?v=${id}`;
-        if (youtubeUrls.includes(cleanUrl)) {
+        const currentList = target === "fr" ? youtubeUrlsFr : youtubeUrls;
+        if (currentList.some((u) => (0, types_1.extractYouTubeVideoId)(u) === id || u === cleanUrl)) {
             ui_1.toast.error("Video already added");
             triggerSaveNotification("error", "Video already added");
             return;
         }
-        const nextUrls = [...youtubeUrls, cleanUrl];
-        setYoutubeUrls(nextUrls);
-        setNewYoutubeInput("");
-        const updatedMeta = {
-            ...(currentMetadata || {}),
-            youtube_urls: nextUrls,
-            youtube_url: nextUrls[0] || null,
-            youtube_link: nextUrls[0] || null,
-            video_url: nextUrls[0] || null,
-        };
-        setCurrentMetadata(updatedMeta);
-        try {
-            await sdk_1.sdk.admin.productCategory.update(category.id, {
-                metadata: updatedMeta,
-            });
-            onSuccess({
-                ...category,
-                metadata: updatedMeta,
-            });
-            ui_1.toast.success("YouTube video added and saved");
-            triggerSaveNotification("success", "YouTube video added and saved!");
+        const nextUrls = [...currentList, cleanUrl];
+        if (target === "fr") {
+            setYoutubeUrlsFr(nextUrls);
+            setNewYoutubeInputFr("");
         }
-        catch {
-            ui_1.toast.success("YouTube video added");
-            triggerSaveNotification("success", "YouTube video added!");
+        else {
+            setYoutubeUrls(nextUrls);
+            setNewYoutubeInput("");
         }
+        setCurrentMetadata((prev) => ({
+            ...(prev || {}),
+            ...buildYoutubeMetaPatch(target, nextUrls),
+        }));
+        setIsDirty(true);
+        setShowDiscardConfirm(false);
+        const label = target === "fr" ? "French YouTube video" : "YouTube video";
+        ui_1.toast.success(`${label} added (click Save Category to persist)`);
+        triggerSaveNotification("success", `${label} added (click Save Category)`);
     };
-    const handleRemoveYoutube = async (urlToRemove) => {
-        const nextUrls = youtubeUrls.filter((u) => u !== urlToRemove);
-        setYoutubeUrls(nextUrls);
-        const updatedMeta = {
-            ...(currentMetadata || {}),
-            youtube_urls: nextUrls,
-            youtube_url: nextUrls[0] || null,
-            youtube_link: nextUrls[0] || null,
-            video_url: nextUrls[0] || null,
+    const removeYoutubeForLocale = (target, indexToRemove) => {
+        const currentList = target === "fr" ? youtubeUrlsFr : youtubeUrls;
+        if (indexToRemove < 0 || indexToRemove >= currentList.length)
+            return;
+        const nextUrls = currentList.filter((_, idx) => idx !== indexToRemove);
+        if (target === "fr") {
+            setYoutubeUrlsFr(nextUrls);
+        }
+        else {
+            setYoutubeUrls(nextUrls);
+        }
+        setCurrentMetadata((prev) => ({
+            ...(prev || {}),
+            ...buildYoutubeMetaPatch(target, nextUrls),
+        }));
+        setIsDirty(true);
+        setShowDiscardConfirm(false);
+        ui_1.toast.info("Video removed (click Save Category to persist)");
+        triggerSaveNotification("success", "Video removed (click Save Category)");
+    };
+    const moveYoutubeForLocale = (target, fromIndex, direction) => {
+        const toIndex = direction === "up" ? fromIndex - 1 : fromIndex + 1;
+        const currentList = target === "fr" ? youtubeUrlsFr : youtubeUrls;
+        if (fromIndex < 0 ||
+            fromIndex >= currentList.length ||
+            toIndex < 0 ||
+            toIndex >= currentList.length) {
+            return;
+        }
+        const reorder = (prev) => {
+            if (fromIndex < 0 ||
+                fromIndex >= prev.length ||
+                toIndex < 0 ||
+                toIndex >= prev.length) {
+                return prev;
+            }
+            const copy = [...prev];
+            const [item] = copy.splice(fromIndex, 1);
+            if (!item)
+                return prev;
+            copy.splice(toIndex, 0, item);
+            return copy;
         };
-        setCurrentMetadata(updatedMeta);
-        try {
-            await sdk_1.sdk.admin.productCategory.update(category.id, {
-                metadata: updatedMeta,
-            });
-            onSuccess({
-                ...category,
-                metadata: updatedMeta,
-            });
-            ui_1.toast.success("Video removed and changes saved");
-            triggerSaveNotification("success", "Video removed and changes saved!");
+        const nextUrls = reorder(currentList);
+        if (target === "fr") {
+            setYoutubeUrlsFr(reorder);
         }
-        catch {
-            ui_1.toast.info("Video removed (remember to save)");
-            triggerSaveNotification("error", "Video removed locally (click Save Category)");
+        else {
+            setYoutubeUrls(reorder);
         }
+        setCurrentMetadata((metaPrev) => ({
+            ...(metaPrev || {}),
+            ...buildYoutubeMetaPatch(target, nextUrls),
+        }));
+        setIsDirty(true);
+        setShowDiscardConfirm(false);
+        triggerSaveNotification("success", "Video rank updated (click Save Category)");
     };
     // Submit / Save Category
     const handleSubmit = async (eOrClose, closeAfter = false) => {
@@ -381,26 +495,48 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
         setIsSubmitting(true);
         try {
             const thumbImg = categoryImages.find((img) => img.type === "thumbnail") ||
-                categoryImages[0] ||
+                categoryImages.find((img) => img.type !== "banner") ||
                 null;
             const bannerImg = categoryImages.find((img) => img.type === "banner") ||
-                (categoryImages.length > 1 ? categoryImages.find((img) => img.url !== thumbImg?.url) : null) ||
+                categoryImages.find((img) => img.type !== "thumbnail" && img.url !== thumbImg?.url) ||
                 null;
             const descValue = description.trim();
+            const trimmedNameFr = nameFr.trim();
+            const normalizedHandleFr = (handleFr.trim() || trimmedNameFr)
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .replace(/[’']/g, "-")
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-+|-+$/g, "");
+            const trimmedDescFr = descriptionFr.trim();
             const updatedMetadata = {
                 ...(currentMetadata || {}),
                 description: descValue || null,
+                name_fr: trimmedNameFr || null,
+                handle_fr: normalizedHandleFr || null,
+                description_fr: trimmedDescFr || null,
                 sales_channels: selectedChannels,
                 youtube_urls: youtubeUrls,
                 youtube_url: youtubeUrls[0] || null,
                 youtube_link: youtubeUrls[0] || null,
                 video_url: youtubeUrls[0] || null,
+                youtube_urls_fr: youtubeUrlsFr,
+                youtube_url_fr: youtubeUrlsFr[0] || null,
+                youtube_link_fr: youtubeUrlsFr[0] || null,
+                video_url_fr: youtubeUrlsFr[0] || null,
                 images: categoryImages,
                 thumbnail: thumbImg ? thumbImg.url : null,
                 image_url: thumbImg ? thumbImg.url : null,
                 banner: bannerImg ? bannerImg.url : null,
-                image: (bannerImg?.url || thumbImg?.url) || null,
+                image: bannerImg ? bannerImg.url : null,
+                table_mode: tableMode,
+                table_image_url: tableImageUrl.trim() || null,
+                table_image_url_fr: tableImageUrlFr.trim() || null,
+                table_image_alt: tableImageAlt.trim() || null,
+                table_data: tableMode === "grid" ? tableData : currentMetadata?.table_data ?? null,
             };
+            setCurrentMetadata(updatedMetadata);
             // Safe description: sending "" when blank prevents 400 Bad Request
             await sdk_1.sdk.admin.productCategory.update(category.id, {
                 name: name.trim(),
@@ -411,6 +547,19 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
                 is_internal: isInternal,
                 metadata: updatedMetadata,
             });
+            // Also sync French name/description into Medusa native translation table (non-blocking)
+            if (trimmedNameFr || trimmedDescFr) {
+                await sdk_1.sdk.client
+                    .fetch("/admin/category-tree/translations", {
+                    method: "POST",
+                    body: {
+                        category_id: category.id,
+                        name_fr: trimmedNameFr || null,
+                        description_fr: trimmedDescFr || null,
+                    },
+                })
+                    .catch(() => { });
+            }
             const updated = {
                 ...category,
                 name: name.trim(),
@@ -481,9 +630,11 @@ const EditCategoryDrawerContent = ({ category, salesChannels, onClose, onSuccess
                                         ? "border-blue-600 text-blue-600 font-semibold"
                                         : "border-transparent text-ui-fg-muted hover:text-ui-fg-base"}`, children: "Storefronts & Media" }), (0, jsx_runtime_1.jsxs)("button", { type: "button", onClick: () => setActiveTab("youtube"), className: `flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${activeTab === "youtube"
                                         ? "border-blue-600 text-blue-600 font-semibold"
-                                        : "border-transparent text-ui-fg-muted hover:text-ui-fg-base"}`, children: [(0, jsx_runtime_1.jsx)("span", { children: "YouTube Videos" }), youtubeUrls.length > 0 && ((0, jsx_runtime_1.jsx)("span", { className: "px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200", children: youtubeUrls.length }))] })] })] }), (0, jsx_runtime_1.jsxs)(ui_1.Drawer.Body, { className: "overflow-y-auto flex-1 p-6", children: [activeTab === "general" && ((0, jsx_runtime_1.jsx)(general_tab_1.GeneralTab, { name: name, setName: setName, handle: handle, setHandle: setHandle, rank: rank, setRank: setRank, description: description, setDescription: setDescription, isActive: isActive, setIsActive: setIsActive, isInternal: isInternal, setIsInternal: setIsInternal, onDirty: handleMarkDirty, onDelete: handleDelete, isDeleting: isDeleting })), activeTab === "products" && ((0, jsx_runtime_1.jsx)(category_products_manager_1.CategoryProductsManager, { categoryId: category.id, categoryName: category.name, initialMetadata: currentMetadata, onMetadataUpdate: (meta) => {
+                                        : "border-transparent text-ui-fg-muted hover:text-ui-fg-base"}`, children: [(0, jsx_runtime_1.jsx)("span", { children: "YouTube Videos" }), youtubeUrls.length + youtubeUrlsFr.length > 0 && ((0, jsx_runtime_1.jsx)("span", { className: "px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200", children: youtubeUrls.length + youtubeUrlsFr.length }))] }), (0, jsx_runtime_1.jsxs)("button", { type: "button", onClick: () => setActiveTab("table"), className: `flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${activeTab === "table"
+                                        ? "border-blue-600 text-blue-600 font-semibold"
+                                        : "border-transparent text-ui-fg-muted hover:text-ui-fg-base"}`, children: [(0, jsx_runtime_1.jsx)("span", { children: "Table" }), tableMode !== "none" && ((0, jsx_runtime_1.jsx)("span", { className: "px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800", children: tableMode === "image" ? "IMG" : "SHEET" }))] })] })] }), (0, jsx_runtime_1.jsxs)(ui_1.Drawer.Body, { className: "overflow-y-auto flex-1 p-6", children: [activeTab === "general" && ((0, jsx_runtime_1.jsx)(general_tab_1.GeneralTab, { name: name, setName: setName, handle: handle, setHandle: setHandle, nameFr: nameFr, setNameFr: setNameFr, handleFr: handleFr, setHandleFr: setHandleFr, descriptionFr: descriptionFr, setDescriptionFr: setDescriptionFr, rank: rank, setRank: setRank, description: description, setDescription: setDescription, isActive: isActive, setIsActive: setIsActive, isInternal: isInternal, setIsInternal: setIsInternal, onDirty: handleMarkDirty, onDelete: handleDelete, isDeleting: isDeleting })), activeTab === "products" && ((0, jsx_runtime_1.jsx)(category_products_manager_1.CategoryProductsManager, { categoryId: category.id, categoryName: category.name, initialMetadata: currentMetadata, onMetadataUpdate: (meta) => {
                                 setCurrentMetadata(meta);
-                            } })), activeTab === "channels" && ((0, jsx_runtime_1.jsx)(media_tab_1.MediaTab, { salesChannels: salesChannels, selectedChannels: selectedChannels, toggleChannel: toggleChannel, categoryImages: categoryImages, imageUrl: imageUrl, isUploading: isUploading, handleFileUpload: handleFileUpload, handleSetThumbnail: handleSetThumbnail, handleSetBanner: handleSetBanner, handleDeleteImage: handleDeleteImage, manualImageUrl: manualImageUrl, setManualImageUrl: setManualImageUrl, handleAddManualImage: handleAddManualImage })), activeTab === "youtube" && ((0, jsx_runtime_1.jsx)(youtube_tab_1.YoutubeTab, { youtubeUrls: youtubeUrls, newYoutubeInput: newYoutubeInput, setNewYoutubeInput: setNewYoutubeInput, handleAddYoutube: handleAddYoutube, handleRemoveYoutube: handleRemoveYoutube }))] }), (0, jsx_runtime_1.jsxs)(ui_1.Drawer.Footer, { className: "flex flex-col gap-2 px-6 py-4 border-t border-ui-border-base", children: [showDiscardConfirm && ((0, jsx_runtime_1.jsxs)("div", { className: "flex items-center justify-between gap-3 w-full px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs", children: [(0, jsx_runtime_1.jsx)("span", { className: "font-medium", children: "You have unsaved changes. Discard changes and close?" }), (0, jsx_runtime_1.jsxs)("div", { className: "flex items-center gap-2 shrink-0", children: [(0, jsx_runtime_1.jsx)(ui_1.Button, { type: "button", size: "small", variant: "secondary", onClick: () => setShowDiscardConfirm(false), children: "Keep Editing" }), (0, jsx_runtime_1.jsx)(ui_1.Button, { type: "button", size: "small", variant: "danger", onClick: () => {
+                            } })), activeTab === "channels" && ((0, jsx_runtime_1.jsx)(media_tab_1.MediaTab, { salesChannels: salesChannels, selectedChannels: selectedChannels, toggleChannel: toggleChannel, categoryImages: categoryImages, imageUrl: imageUrl, isUploading: isUploading, handleFileUpload: handleFileUpload, handleSetThumbnail: handleSetThumbnail, handleSetBanner: handleSetBanner, handleDeleteImage: handleDeleteImage, manualImageUrl: manualImageUrl, setManualImageUrl: setManualImageUrl, handleAddManualImage: handleAddManualImage })), activeTab === "youtube" && ((0, jsx_runtime_1.jsx)(youtube_tab_1.YoutubeTab, { youtubeUrls: youtubeUrls, newYoutubeInput: newYoutubeInput, setNewYoutubeInput: setNewYoutubeInput, handleAddYoutube: () => addYoutubeForLocale("primary"), handleRemoveYoutube: (idx) => removeYoutubeForLocale("primary", idx), handleMoveYoutube: (idx, dir) => moveYoutubeForLocale("primary", idx, dir), youtubeUrlsFr: youtubeUrlsFr, newYoutubeInputFr: newYoutubeInputFr, setNewYoutubeInputFr: setNewYoutubeInputFr, handleAddYoutubeFr: () => addYoutubeForLocale("fr"), handleRemoveYoutubeFr: (idx) => removeYoutubeForLocale("fr", idx), handleMoveYoutubeFr: (idx, dir) => moveYoutubeForLocale("fr", idx, dir) })), activeTab === "table" && ((0, jsx_runtime_1.jsx)(table_tab_1.TableTab, { tableMode: tableMode, setTableMode: setTableMode, tableImageUrl: tableImageUrl, setTableImageUrl: setTableImageUrl, tableImageUrlFr: tableImageUrlFr, setTableImageUrlFr: setTableImageUrlFr, tableImageAlt: tableImageAlt, setTableImageAlt: setTableImageAlt, tableData: tableData, setTableData: setTableData, defaultPreset: defaultTablePreset, hasExplicitConfig: hasExplicitTableConfig, onDirty: handleMarkDirty }))] }), (0, jsx_runtime_1.jsxs)(ui_1.Drawer.Footer, { className: "flex flex-col gap-2 px-6 py-4 border-t border-ui-border-base", children: [showDiscardConfirm && ((0, jsx_runtime_1.jsxs)("div", { className: "flex items-center justify-between gap-3 w-full px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs", children: [(0, jsx_runtime_1.jsx)("span", { className: "font-medium", children: "You have unsaved changes. Discard changes and close?" }), (0, jsx_runtime_1.jsxs)("div", { className: "flex items-center gap-2 shrink-0", children: [(0, jsx_runtime_1.jsx)(ui_1.Button, { type: "button", size: "small", variant: "secondary", onClick: () => setShowDiscardConfirm(false), children: "Keep Editing" }), (0, jsx_runtime_1.jsx)(ui_1.Button, { type: "button", size: "small", variant: "danger", onClick: () => {
                                                 setIsDirty(false);
                                                 setShowDiscardConfirm(false);
                                                 onClose();

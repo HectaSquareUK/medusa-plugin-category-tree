@@ -7,6 +7,12 @@ interface GeneralTabProps {
   setName: (val: string) => void
   handle: string
   setHandle: (val: string) => void
+  nameFr: string
+  setNameFr: (val: string) => void
+  handleFr: string
+  setHandleFr: (val: string) => void
+  descriptionFr: string
+  setDescriptionFr: (val: string) => void
   rank: number
   setRank: React.Dispatch<React.SetStateAction<number>>
   description: string
@@ -20,11 +26,26 @@ interface GeneralTabProps {
   isDeleting: boolean
 }
 
+const normalizeFrenchSlug = (value: string): string =>
+  value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[’']/g, "-")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+
 export const GeneralTab: React.FC<GeneralTabProps> = ({
   name,
   setName,
   handle,
   setHandle,
+  nameFr,
+  setNameFr,
+  handleFr,
+  setHandleFr,
+  descriptionFr,
+  setDescriptionFr,
   rank,
   setRank,
   description,
@@ -145,6 +166,72 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           }}
           rows={3}
         />
+      </div>
+
+      {/* French (fr-CA) Localization & URL Slug */}
+      <div className="flex flex-col gap-3 p-3.5 rounded-xl border border-ui-border-base bg-ui-bg-subtle/40">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-ui-fg-base">
+            French Localization &amp; URL Slug (fr-CA)
+          </span>
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800">
+            Superpunch FR
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="edit-name-fr" className="text-xs font-medium">
+              French Category Name (fr-CA)
+            </Label>
+            <Input
+              id="edit-name-fr"
+              value={nameFr}
+              placeholder="e.g. Fils à broder"
+              onChange={(e) => {
+                const nextName = e.target.value
+                const prevAuto = normalizeFrenchSlug(nameFr)
+                const shouldSync = !handleFr || handleFr === prevAuto
+                setNameFr(nextName)
+                if (shouldSync) {
+                  setHandleFr(normalizeFrenchSlug(nextName))
+                }
+                onDirty()
+              }}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="edit-handle-fr" className="text-xs font-medium">
+              French Handle (URL Slug)
+            </Label>
+            <Input
+              id="edit-handle-fr"
+              value={handleFr}
+              placeholder={nameFr ? normalizeFrenchSlug(nameFr) : "e.g. fils-a-broder"}
+              onChange={(e) => {
+                setHandleFr(e.target.value)
+                onDirty()
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="edit-desc-fr" className="text-xs font-medium">
+            French Description (fr-CA)
+          </Label>
+          <Textarea
+            id="edit-desc-fr"
+            value={descriptionFr}
+            placeholder="Optional French category description / subtitle"
+            onChange={(e) => {
+              setDescriptionFr(e.target.value)
+              onDirty()
+            }}
+            rows={2}
+          />
+        </div>
       </div>
 
       <div className="flex items-center justify-between pt-2 border-t border-ui-border-base">

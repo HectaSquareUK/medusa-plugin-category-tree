@@ -7,6 +7,30 @@ const ui_1 = require("@medusajs/ui");
 const icons_1 = require("@medusajs/icons");
 const MediaTab = ({ salesChannels, selectedChannels, toggleChannel, categoryImages, imageUrl, isUploading, handleFileUpload, handleSetThumbnail, handleSetBanner, handleDeleteImage, manualImageUrl, setManualImageUrl, handleAddManualImage, }) => {
     const fileInputRef = (0, react_1.useRef)(null);
+    const handleDownloadImage = async (imgUrl, idx, imgType) => {
+        const cleanPath = imgUrl.split("?")[0];
+        const extMatch = cleanPath.match(/\.(png|jpe?g|webp|gif|svg)$/i);
+        const ext = extMatch ? extMatch[1].toLowerCase() : "png";
+        const label = imgType === "thumbnail" ? "thumbnail" : imgType === "banner" ? "banner" : `image-${idx + 1}`;
+        const filename = `category-${label}.${ext}`;
+        try {
+            const res = await fetch(imgUrl);
+            if (!res.ok)
+                throw new Error("Fetch failed");
+            const blob = await res.blob();
+            const objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(objectUrl);
+        }
+        catch {
+            window.open(imgUrl, "_blank", "noopener,noreferrer");
+        }
+    };
     return ((0, jsx_runtime_1.jsxs)("div", { className: "flex flex-col gap-4", children: [(0, jsx_runtime_1.jsxs)("div", { className: "flex flex-col gap-2", children: [(0, jsx_runtime_1.jsx)(ui_1.Label, { className: "text-xs font-semibold", children: "Storefront Visibility" }), (0, jsx_runtime_1.jsx)(ui_1.Text, { size: "xsmall", className: "text-ui-fg-muted", children: "Designate which storefront sales channels display this category." }), (0, jsx_runtime_1.jsx)("div", { className: "flex flex-col gap-2 mt-1", children: salesChannels.map((channel) => {
                             const isChecked = selectedChannels.includes(channel.id);
                             return ((0, jsx_runtime_1.jsxs)("label", { className: "flex items-center gap-2.5 text-xs text-ui-fg-base cursor-pointer select-none p-2 rounded-lg border border-ui-border-base bg-ui-bg-subtle/40 hover:bg-ui-bg-subtle", children: [(0, jsx_runtime_1.jsx)("input", { type: "checkbox", checked: isChecked, onChange: () => toggleChannel(channel.id), className: "rounded border-ui-border-base text-blue-600 focus:ring-blue-500 cursor-pointer" }), (0, jsx_runtime_1.jsx)("span", { className: "font-medium", children: channel.name })] }, channel.id));
@@ -28,7 +52,11 @@ const MediaTab = ({ salesChannels, selectedChannels, toggleChannel, categoryImag
                                             ? "ring-2 ring-blue-500 border-transparent"
                                             : isBanner
                                                 ? "ring-2 ring-emerald-500 border-transparent"
-                                                : "border-ui-border-base hover:border-ui-border-strong"}`, children: [(0, jsx_runtime_1.jsx)("img", { src: img.url, alt: "Category Media", className: "w-full h-full object-contain p-1.5" }), isThumbnail && ((0, jsx_runtime_1.jsx)("div", { className: "absolute top-1.5 left-1.5 bg-blue-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs", children: "\u2605 Thumbnail" })), !isThumbnail && isBanner && ((0, jsx_runtime_1.jsx)("div", { className: "absolute top-1.5 left-1.5 bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs", children: "\uD83D\uDDBC\uFE0F Hero Banner" })), (0, jsx_runtime_1.jsxs)("div", { className: "absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1.5 p-1.5", children: [!isThumbnail && ((0, jsx_runtime_1.jsx)("button", { type: "button", onClick: (e) => {
+                                                : "border-ui-border-base hover:border-ui-border-strong"}`, children: [(0, jsx_runtime_1.jsx)("img", { src: img.url, alt: "Category Media", className: "w-full h-full object-contain p-1.5" }), isThumbnail && ((0, jsx_runtime_1.jsx)("div", { className: "absolute top-1.5 left-1.5 bg-blue-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs", children: "\u2605 Thumbnail" })), !isThumbnail && isBanner && ((0, jsx_runtime_1.jsx)("div", { className: "absolute top-1.5 left-1.5 bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs", children: "\uD83D\uDDBC\uFE0F Hero Banner" })), (0, jsx_runtime_1.jsx)("button", { type: "button", onClick: (e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    handleDownloadImage(img.url, idx, isThumbnail ? "thumbnail" : isBanner ? "banner" : img.type);
+                                                }, title: "Download image", "aria-label": "Download image", className: "absolute top-1.5 right-1.5 z-20 w-6 h-6 rounded-full bg-white/90 hover:bg-blue-600 text-neutral-700 hover:text-white border border-neutral-200 hover:border-blue-600 flex items-center justify-center shadow-xs transition-colors cursor-pointer", children: (0, jsx_runtime_1.jsx)(icons_1.ArrowDownTray, { className: "w-3.5 h-3.5" }) }), (0, jsx_runtime_1.jsxs)("div", { className: "absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1.5 p-1.5", children: [!isThumbnail && ((0, jsx_runtime_1.jsx)("button", { type: "button", onClick: (e) => {
                                                             e.preventDefault();
                                                             e.stopPropagation();
                                                             handleSetThumbnail(img);

@@ -110,6 +110,18 @@ export const POST = async (
     )
   }
 
+  try {
+    const eventBus = req.scope.resolve(Modules.EVENT_BUS) as any
+    if (eventBus?.emit && applied.length > 0) {
+      await eventBus.emit(
+        applied.map((id) => ({
+          name: "product-category.updated",
+          data: { id },
+        }))
+      )
+    }
+  } catch (_) {}
+
   res.json({
     success: true,
     updated_count: moves.length,

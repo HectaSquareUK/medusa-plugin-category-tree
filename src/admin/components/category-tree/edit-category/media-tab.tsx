@@ -37,6 +37,30 @@ export const MediaTab: React.FC<MediaTabProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  const handleDownloadImage = async (imgUrl: string, idx: number, imgType?: string) => {
+    const cleanPath = imgUrl.split("?")[0]
+    const extMatch = cleanPath.match(/\.(png|jpe?g|webp|gif|svg)$/i)
+    const ext = extMatch ? extMatch[1].toLowerCase() : "png"
+    const label = imgType === "thumbnail" ? "thumbnail" : imgType === "banner" ? "banner" : `image-${idx + 1}`
+    const filename = `category-${label}.${ext}`
+
+    try {
+      const res = await fetch(imgUrl)
+      if (!res.ok) throw new Error("Fetch failed")
+      const blob = await res.blob()
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = objectUrl
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(objectUrl)
+    } catch {
+      window.open(imgUrl, "_blank", "noopener,noreferrer")
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {/* Storefront Visibility */}
@@ -164,6 +188,21 @@ export const MediaTab: React.FC<MediaTabProps> = ({
                         🖼️ Hero Banner
                       </div>
                     )}
+
+                    {/* Always-accessible small Download icon button */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        handleDownloadImage(img.url, idx, isThumbnail ? "thumbnail" : isBanner ? "banner" : img.type)
+                      }}
+                      title="Download image"
+                      aria-label="Download image"
+                      className="absolute top-1.5 right-1.5 z-20 w-6 h-6 rounded-full bg-white/90 hover:bg-blue-600 text-neutral-700 hover:text-white border border-neutral-200 hover:border-blue-600 flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+                    >
+                      <ArrowDownTray className="w-3.5 h-3.5" />
+                    </button>
 
                     {/* Hover Action Overlay */}
                     <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1.5 p-1.5">

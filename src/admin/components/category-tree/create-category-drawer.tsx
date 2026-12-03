@@ -11,6 +11,15 @@ export interface CreateCategoryDrawerProps {
   onSuccess: (newCat: CategoryTreeNode) => void
 }
 
+const normalizeFrenchSlug = (value: string): string =>
+  value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[’']/g, "-")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+
 export const CreateCategoryDrawer: React.FC<CreateCategoryDrawerProps> = ({
   open,
   onOpenChange,
@@ -20,6 +29,9 @@ export const CreateCategoryDrawer: React.FC<CreateCategoryDrawerProps> = ({
 }) => {
   const [name, setName] = useState("")
   const [handle, setHandle] = useState("")
+  const [nameFr, setNameFr] = useState("")
+  const [handleFr, setHandleFr] = useState("")
+  const [descriptionFr, setDescriptionFr] = useState("")
   const [description, setDescription] = useState("")
   const [imageUrl, setImageUrl] = useState("")
   const [isActive, setIsActive] = useState(true)
@@ -31,6 +43,9 @@ export const CreateCategoryDrawer: React.FC<CreateCategoryDrawerProps> = ({
     if (open) {
       setName("")
       setHandle("")
+      setNameFr("")
+      setHandleFr("")
+      setDescriptionFr("")
       setDescription("")
       setImageUrl("")
       setIsActive(true)
@@ -80,6 +95,9 @@ export const CreateCategoryDrawer: React.FC<CreateCategoryDrawerProps> = ({
             name: name.trim(),
             handle: handle.trim() || undefined,
             description: description.trim() || undefined,
+            name_fr: nameFr.trim() || undefined,
+            handle_fr: handleFr.trim() || (nameFr.trim() ? normalizeFrenchSlug(nameFr) : undefined),
+            description_fr: descriptionFr.trim() || undefined,
             parent_category_id: parentCategory ? parentCategory.id : null,
             image_url: imageUrl.trim() || undefined,
             sales_channels: selectedChannels,
@@ -178,6 +196,56 @@ export const CreateCategoryDrawer: React.FC<CreateCategoryDrawerProps> = ({
                 onChange={(e) => setDescription(e.target.value)}
                 rows={2}
               />
+            </div>
+
+            <div className="flex flex-col gap-2.5 p-3 rounded-xl border border-ui-border-base bg-ui-bg-subtle/40">
+              <span className="text-xs font-semibold text-ui-fg-base">
+                French Localization &amp; URL Slug (fr-CA, Optional)
+              </span>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="cat-name-fr" className="text-xs font-medium">
+                  French Category Name
+                </Label>
+                <Input
+                  id="cat-name-fr"
+                  size="small"
+                  placeholder="e.g. Fils à broder"
+                  value={nameFr}
+                  onChange={(e) => {
+                    const nextVal = e.target.value
+                    const prevAuto = normalizeFrenchSlug(nameFr)
+                    const shouldSync = !handleFr || handleFr === prevAuto
+                    setNameFr(nextVal)
+                    if (shouldSync) {
+                      setHandleFr(normalizeFrenchSlug(nextVal))
+                    }
+                  }}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="cat-handle-fr" className="text-xs font-medium">
+                  French Handle (URL slug)
+                </Label>
+                <Input
+                  id="cat-handle-fr"
+                  size="small"
+                  placeholder="e.g. fils-a-broder"
+                  value={handleFr}
+                  onChange={(e) => setHandleFr(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="cat-desc-fr" className="text-xs font-medium">
+                  French Description
+                </Label>
+                <Textarea
+                  id="cat-desc-fr"
+                  placeholder="Brève description en français..."
+                  value={descriptionFr}
+                  onChange={(e) => setDescriptionFr(e.target.value)}
+                  rows={2}
+                />
+              </div>
             </div>
 
             <div className="flex flex-col gap-2 pt-2 border-t border-ui-border-base">
